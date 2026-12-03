@@ -632,40 +632,33 @@ word_table
 #showed slightly better fit, this model was retained as it directly addressed 
 #the research questions."
 
+#Regression table
 
-# Regression parameters table
-
-# Load required libraries
 library(lavaan)
 library(flextable)
 library(officer)
 library(dplyr)
 library(tidyr)
 
-# Extract parameter estimates for Model 6
-model8_estimates <- parameterEstimates(fit_M8, standardized = TRUE)
+# Extract parameter estimates (now with 95% CIs)
+model8_estimates <- parameterEstimates(fit_M8, standardized = TRUE,
+                                       ci = TRUE, level = 0.95)
 
-# Filter for regression coefficients and extract time information
 time_constrained_estimates <- model8_estimates %>%
   filter(op == "~") %>%
-  # Extract time information from variable names
   mutate(
     lhs_time = as.numeric(gsub(".*_(\\d+)$", "\\1", lhs)),
     rhs_time = as.numeric(gsub(".*_(\\d+)$", "\\1", rhs)),
-    # Get base variable name (without time suffix)
     lhs_var = gsub("_(\\d+)$", "", lhs),
     rhs_var = gsub("_(\\d+)$", "", rhs),
     group = ifelse(group == 1, "No indígena", "Indígena")
   ) %>%
-  # Filter for time-constrained paths (consecutive time points)
   filter(lhs_time == rhs_time + 1) %>%
-  # Create a unique identifier for each type of effect
   mutate(
     effect_type = case_when(
       lhs_var == rhs_var ~ "Autoregressive",
       lhs_var != rhs_var ~ "Cross-lagged"
     ),
-    # Replace variable names with meaningful labels
     lhs_var_clean = case_when(
       lhs_var == "w_neg" ~ "Negative contact",
       lhs_var == "w_trust" ~ "Outgroup trust",
@@ -684,11 +677,9 @@ time_constrained_estimates <- model8_estimates %>%
     ),
     effect_label = paste(rhs_var_clean, "→", lhs_var_clean)
   ) %>%
-  # Keep only one estimate per effect type (since they're time-constrained)
   group_by(group, effect_label, effect_type) %>%
-  slice(1) %>%  # Take the first estimate for each effect type
+  slice(1) %>%
   ungroup() %>%
-  # Format the estimates
   mutate(
     Significance = case_when(
       pvalue < 0.001 ~ "***",
@@ -697,21 +688,18 @@ time_constrained_estimates <- model8_estimates %>%
       TRUE ~ ""
     ),
     Estimate = sprintf("%.3f%s", est, Significance),
-    SE = sprintf("(%.3f)", se),
+    CI = sprintf("[%.3f, %.3f]", ci.lower, ci.upper),   # replaces SE
     Std_Estimate = sprintf("%.3f%s", std.all, Significance),
-    p = ifelse(pvalue < 0.001, "< .001", 
-               ifelse(pvalue < 0.01, "< .010",
-                      ifelse(pvalue < 0.05, "< .050", sprintf("%.3f", pvalue))))
+    p = ifelse(pvalue < 0.001, "< .001", sub("^0", "", sprintf("%.3f", pvalue)))
   )
 
-# Create the main table
 main_table <- time_constrained_estimates %>%
-  select(group, effect_type, effect_label, Estimate, SE, Std_Estimate, p) %>%
+  select(group, effect_type, effect_label, Estimate, CI, Std_Estimate, p) %>%
   arrange(group, effect_type, effect_label)
 
 main_table$group[main_table$group=="Indígena"]<-"Indigenous"
 main_table$group[main_table$group=="No indígena"]<-"Non-indigenous"
-# Create a publication-ready flextable
+
 word_table <- main_table %>%
   flextable() %>%
   set_caption("Time-Constrained Regression Estimates for Random Intercept Cross-Lagged Panel Model (Multigroup model)") %>%
@@ -720,7 +708,7 @@ word_table <- main_table %>%
     effect_type = "Effect Type",
     effect_label = "Path",
     Estimate = "Unstd. Estimate",
-    SE = "(SE)",
+    CI = "95% CI",
     Std_Estimate = "Std. Estimate",
     p = "p-value"
   ) %>%
@@ -735,14 +723,13 @@ word_table <- main_table %>%
   autofit()
 
 word_table
-# Export to Word
+
 doc <- read_docx() %>%
   body_add_flextable(word_table) %>%
-  body_add_par("Note: *** p < .001, ** p < .01, * p < .05. Estimates represent time-constrained paths (e.g., T1 → T2, T2 → T3, T3 → T4).", 
+  body_add_par("Note: *** p < .001, ** p < .01, * p < .05. Estimates represent time-constrained paths (e.g., T1 → T2, T2 → T3, T3 → T4). CI = confidence interval.",
                style = "Normal")
 
 print(doc, target = "Output/model8_time_constrained__multi_estimates.docx")
-
 
 
 
